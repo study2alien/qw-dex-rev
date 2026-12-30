@@ -1,0 +1,54 @@
+name: dex-rev
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  rev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: java
+        run: java -version 2>&1 | head -3
+      - name: jadx
+        run: |
+          curl -sSL -o jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          unzip -q jadx.zip -d jadx
+          chmod +x jadx/bin/jadx
+          jadx/bin/jadx --version || true
+      - name: decompile
+        run: |
+          for f in dex/*.dex; do
+            n=$(basename "$f" .dex)
+            echo "=== decompiling $n ==="
+            jadx/bin/jadx --no-res --no-imports -d "out/$n" "$f" 2>&1 | tail -5
+          done
+          du -sh out || true
+      - name: locate
+        run: |
+          echo "--- files containing ListSessions ---"
+          grep -rl "ListSessions" out/ 2>/dev/null | head -40
+          echo "--- files containing nextPageToken ---"
+          grep -rl "nextPageToken" out/ 2>/dev/null | head -40
+          echo "--- files containing runtimeState ---"
+          grep -rl "runtimeState" out/ 2>/dev/null | head -40
+          echo "--- files containing eventStreamId ---"
+          grep -rl "eventStreamId" out/ 2>/dev/null | head -40
+      - name: dump
+        run: |
+          set +e
+          for kw in ListSessions nextPageToken runtimeState; do
+            echo "############ KEYWORD $kw"
+            for f in $(grep -rl "$kw" out/ 2>/dev/null | head -6); do
+              echo "########## FILE $f"
+              sed -n '1,160p' "$f"
+            done
+          done
+      - name: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jadx-out
+          path: out
+          retention-days: 3
